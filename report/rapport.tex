@@ -1,0 +1,437 @@
+% Rapport -- Velib sous tension, question B (retour impossible)
+% Limite : 6 pages, figures et tableaux compris (references et annexes hors decompte).
+% Compilation : latexmk -pdf rapport.tex   (depuis le dossier report/)
+
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{enumitem}
+\usepackage[locale=FR]{siunitx}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}  % autorise les coupures dans les adresses longues
+\usepackage{titlesec}
+
+% espacements resserres (police 11 pt et marges de 2 cm inchangees)
+\titlespacing*{\section}{0pt}{10pt plus 3pt minus 2pt}{5pt plus 1pt}
+\titlespacing*{\paragraph}{0pt}{6pt plus 2pt minus 1pt}{0.8em}
+\setlength{\textfloatsep}{10pt plus 3pt minus 3pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\captionsetup{skip=4pt}
+
+\graphicspath{{figures/}}
+\addto\captionsfrench{\renewcommand{\tablename}{Tableau}}
+\setlist{itemsep=1pt,topsep=3pt}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\title{\vspace{-1.2cm}Vélib' sous tension : prévoir les retours impossibles\\[2pt]
+\large Machine Learning et IA fiable --- M2 Data Science, Université Paris-Saclay}
+\author{Bilal Jaiel \and Lucas Ribeiro}
+\date{Décembre 2026 \quad·\quad dépôt : \url{https://github.com/bilal-jaiel/velib-sous-tension}}
+
+\begin{document}
+\maketitle
+\vspace{-0.6cm}
+
+% ---------------------------------------------------------------------------
+\section{Question}
+
+Une station Vélib' pleine empêche de rendre un vélo. L'état actuel d'une station ne suffit pas
+toujours à anticiper cette situation : nous cherchons à la prévoir une heure à l'avance, à partir des
+relevés successifs de chaque station (question B de la consigne).
+
+\paragraph{Cible.} Pour une station $s$ et un instant $t$, la cible vaut
+\[
+  y_{s,t} = \mathbf{1}\bigl[\,\text{bornettes libres}_{s}(t+h) < 2\,\bigr],
+\]
+où «~bornettes libres~» est la colonne \code{docks\_available}, c'est-à-dire les emplacements vides
+\emph{et} en état de marche. Nous parlons de station \emph{saturée} lorsque $y=1$ : la station n'est
+pas forcément pleine (il peut rester une bornette), mais le retour y devient très incertain.
+
+\paragraph{Horizon.} L'horizon $h = 60$~minutes est choisi sur l'apprentissage seulement, en
+mesurant la persistance : son $F_1$ passe de 0,71 à 30~minutes à 0,64 à 60~minutes, et le nombre de saturations qu'elle manque (station non saturée à $t$, saturée à $t+h$)
+de \num{5040} à \num{6351}, soit plus d'un tiers des cas saturés. À~60~minutes, la question
+«~un modèle fait-il mieux que l'état actuel ?~» est donc plus informative, et une heure laisse le
+temps d'agir (informer l'usager, déplacer des vélos).
+
+\paragraph{Lignes sans cible.} La valeur à $t+h$ est cherchée par jointure sur le temps (même
+station, instant exact), jamais «~$k$ lignes plus loin~», ce qui serait faux à cause des trous. Une
+ligne n'a pas de cible, et est écartée, s'il n'existe aucun relevé à $t+h$ (0,76\,\% des lignes, dont
+la dernière heure du fichier) ou si la station est hors service à $t$ ou à $t+h$ (0,25\,\%). Une
+station hors service affiche en effet de nombreuses bornettes libres alors qu'aucun retour n'est
+possible : la cible y est mal définie, et une fermeture ne se prévoit pas avec nos variables. Le
+modèle répond donc à la question : «~cette station \emph{en service} sera-t-elle saturée dans une
+heure ?~». Au total, 99,0\,\% des lignes ont une cible. Un modèle commun est appris pour les
+80 stations.
+
+\paragraph{Références.} Tout modèle est comparé à deux règles sans apprentissage : la classe
+majoritaire («~jamais saturée~») et la persistance («~dans une heure, la station sera dans son état
+actuel~»). Sur des données temporelles, la persistance est la référence exigeante : un modèle qui ne
+la bat pas n'apporte rien d'utile.
+
+% ---------------------------------------------------------------------------
+\section{Données}
+
+
+Le jeu de données figé (\code{velib-2026-10-08.csv.gz}, md5 \code{02ab1e3f\ldots c7}) provient du flux
+de disponibilité en temps réel de Vélib' Métropole (Paris Data, licence ODbL). Il compte
+\num{329680}~lignes : 80 stations tirées au sort (50 à Paris, 30 en banlieue réparties sur
+23 communes), relevées toutes les 15~minutes du 25 août au 8 octobre 2026. Les heures sont en
+temps universel ; Paris est à UTC+2 sur toute la période, et toutes les variables calendaires
+utilisent l'heure de Paris.
+
+\paragraph{Couverture.} Ramenés à une grille de 15~minutes, les relevés couvrent \num{4138}
+créneaux sur les \num{4258} attendus. Les 120 créneaux manquants forment neuf trous isolés de
+15~minutes et une coupure de 27\,h\,45 du 23 au 24 septembre (figure~\ref{fig:couverture}). S'y
+ajoutent 36 instantanés incomplets (30 ou 50 stations sur 80). Au total, 96,8\,\% des couples
+station × créneau sont observés. Aucun trou n'est comblé : une ligne dont la cible tombe dans un
+trou est écartée, et une variable passée qui tombe dans un trou reste manquante (section~3).
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.95\linewidth]{01_couverture.png}
+  \vspace{-12pt}
+  \caption{Couverture de la collecte : une ligne par station (les 30 stations de banlieue au-dessus du
+  trait rouge, les 50 parisiennes en dessous) ; blanc = relevé présent, noir = absent. Le bloc noir est
+  la coupure du 23--24 septembre.}
+  \label{fig:couverture}
+\end{figure}
+
+\paragraph{Qualité.} Le fichier ne contient pas de doublon. Le premier relevé, pris hors grille à
+11\,h\,57, est retiré. La capacité manque sur \num{1920} lignes ; elle est constante par station
+et donc recopiée depuis la station. La somme vélos + bornettes libres est inférieure à la capacité
+sur environ la moitié des lignes : ce sont des bornettes indisponibles, ce qui justifie de définir
+la cible sur \code{docks\_available} plutôt que sur la capacité moins les vélos. À l'inverse, la
+somme dépasse la capacité sur \num{2255} lignes (0,7\,\%), dont \num{1641} pour une seule station
+dont la capacité déclarée est vraisemblablement fausse ; ces lignes sont conservées et
+signalées. Quatre stations parisiennes sont hors service de 1 à 3 jours au total (812 lignes). Enfin, l'heure
+de mise à jour fournie par la source n'est pas utilisée : elle ne suit pas les changements d'état.
+
+\paragraph{Distribution de la cible.} Sur l'ensemble des relevés, toutes stations et toute la
+période confondues, 8,1\,\% montrent une station saturée (6,6\,\% à Paris, 10,5\,\% en banlieue).
+C'est une moyenne, qui varie fortement d'une station et d'une heure à l'autre : 16\,\% des
+stations ne sont jamais saturées, et les dix plus saturées, surtout en banlieue, portent 37\,\% des
+cas. Selon l'heure (figure~\ref{fig:heure}), la part de relevés saturés dépasse 20\,\% en banlieue entre
+2\,h et 6\,h du matin en semaine ; à Paris, elle culmine vers 11\,h les jours ouvrés (environ 16\,\%). Ces profils
+décrivent l'état du service sur la période collectée ; ils ne renseignent pas directement sur la
+demande des usagers.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.8\linewidth]{01_prevalence_heure.png}
+  \vspace{-6pt}
+  \caption{Part des relevés saturés selon l'heure de Paris, à Paris (à gauche) et en banlieue
+  (à droite), en semaine et le week-end (relevés hors service exclus).}
+  \label{fig:heure}
+\end{figure}
+
+
+% ---------------------------------------------------------------------------
+\section{Protocole}
+
+\paragraph{Découpage chronologique.} Deux relevés proches dans le temps sont presque identiques : un
+découpage aléatoire en placerait de part et d'autre et donnerait une performance trop
+optimiste. Nous découpons donc dans le temps, en trois blocs aux rôles distincts
+(tableau~\ref{tab:blocs}) : l'apprentissage sert à ajuster les modèles ; la validation, à choisir les
+hyperparamètres, le seuil d'alerte et le modèle retenu ; le test, à
+mesurer la performance. Les bornes sont fixées sur le calendrier de la collecte, avant tout modèle.
+L'apprentissage s'arrête au début de la coupure du 23~septembre, qui le sépare naturellement de la
+validation, et une ligne n'est gardée que si $t+h$ tombe dans le même bloc que $t$. L'exploration de
+la section~2 porte sur toute la période ; les choix chiffrés (horizon, hyperparamètres, seuils, modèle
+retenu) ne reposent que sur l'apprentissage et la validation.
+
+\begin{table}[ht]
+  \centering\small
+  \caption{Blocs chronologiques pour $h = 60$~min (dates UTC ; lignes ayant une cible).}
+  \label{tab:blocs}
+  \begin{tabular}{lllrr}
+    \toprule
+    bloc & début & fin (dernier $t$) & lignes & saturées \\
+    \midrule
+    apprentissage & 25 août, 12\,h\,00 & 23 sept., 8\,h\,45 & \num{219145} & 8,0\,\% \\
+    validation    & 24 sept., 13\,h\,45 & 30 sept., 20\,h\,45 & \num{47477} & 8,3\,\% \\
+    test          & 30 sept., 22\,h\,00 & 8 oct., 19\,h\,15 & \num{59323} & 8,3\,\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Variables.} Les 22 variables forment cinq groupes : \emph{état courant} (bornettes
+libres, vélos, part de bornettes libres) ; \emph{passé récent} (bornettes libres à $t-15$, $t-30$ et
+$t-60$~min, variations sur 15 et 60~min, moyenne des quatre derniers relevés) ; \emph{calendrier} en
+heure de Paris (heure, aussi en sinus et cosinus, jour, week-end) ; \emph{station} (Paris ou banlieue,
+capacité, coordonnées, part du temps saturée, globalement et par heure) ; \emph{voisinage} (part de
+bornettes libres et variation sur une heure des trois stations les plus proches parmi les 80). Les
+valeurs passées sont lues à l'instant exact : un relevé manquant donne une valeur manquante (2\,\% des
+lignes au plus), que les arbres de \code{scikit-learn} acceptent directement. Les parts du temps
+saturé sont calculées sur l'apprentissage seulement, car une moyenne sur toute la période contiendrait
+l'avenir ; pour une ligne d'apprentissage, elles incluent toutefois la suite de cette
+période, ce qui peut pousser le modèle à trop s'y fier (section~5).
+
+\paragraph{Modèles.} Nous comparons quatre modèles de trois familles vues en cours,
+avec \code{scikit-learn} :
+\begin{itemize}
+  \item l'\textbf{analyse discriminante linéaire} (LDA) : chaque classe est supposée gaussienne, avec
+  une covariance commune, d'où une frontière linéaire ; les valeurs manquantes y sont remplacées par la
+  médiane de l'apprentissage ;
+  \item un \textbf{arbre de classification} (CART) : découpes choisies par la baisse de l'impureté de
+  Gini, arbre maximal puis élagage coût-complexité de paramètre $\alpha$ ;
+  \item une \textbf{forêt aléatoire} de 200 arbres non élagués, chacun appris sur un tirage avec
+  remise de la moitié des lignes, avec $m$ variables candidates tirées à chaque nœud : la moyenne
+  d'arbres peu corrélés réduit la variance ;
+  \item un \textbf{boosting de gradient} (\code{HistGradientBoostingClassifier}) : 300 arbres de 15 à 63
+  feuilles ajoutés un à un, chacun ajusté aux pseudo-résidus de la perte logistique et multiplié par un taux
+  d'apprentissage $\nu$ ; le boosting réduit le biais.
+\end{itemize}
+Les hyperparamètres, qui règlent le modèle, sont choisis par l'AUC-PR de validation, un critère qui ne
+dépend pas du seuil (tableau~\ref{tab:val}) ; le seuil, paramètre de décision, est réglé ensuite par
+les coûts. Le modèle retenu est, par une règle fixée à l'avance, celui dont le coût moyen de
+validation est le plus bas.
+
+\paragraph{Seuil et coûts.} La cible est rare : l'exactitude récompense la classe majoritaire, et le
+seuil de 0,5 revient à supposer les deux erreurs aussi graves. Or rater une saturation
+envoie un usager vers une station où il ne pourra pas rendre son vélo, tandis qu'une fausse alerte
+le détourne inutilement. Nous
+fixons donc une matrice de coûts : $c_{\mathrm{FN}} = 5$ pour une saturation ratée,
+$c_{\mathrm{FP}} = 1$ pour une fausse alerte. Le coût moyen par ligne,
+$(5\,\mathrm{FN} + \mathrm{FP})/n$ pour FN saturations ratées et FP fausses alertes sur $n$ lignes,
+est le risque empirique associé. Si les probabilités étaient exactes, la règle de Bayes à coûts alerterait dès que
+$P(y = 1 \mid x) > 1/(1 + c_{\mathrm{FN}}/c_{\mathrm{FP}}) = 1/6 \approx 0{,}17$. Nos probabilités étant estimées,
+nous choisissons plutôt, pour chaque modèle, le seuil qui minimise le coût moyen sur la validation.
+Les rapports de coûts 2 et 10 servent d'analyse de sensibilité.
+
+\paragraph{Mesures.} Matrices de confusion, rappel, précision, $F_1$, coût moyen et aire sous la
+courbe précision-rappel (AUC-PR, ou précision moyenne : elle juge le classement des probabilités sans
+seuil, et vaut la prévalence pour un score tiré au hasard), par groupe de stations et par période.
+Pour la dispersion, comme les lignes d'un même jour sont dépendantes, nous tirons des jours entiers :
+\num{1000} tirages avec remise de 8 jours parmi les 8 du test, puis l'intervalle qui contient 95\,\%
+des écarts obtenus.
+
+% ---------------------------------------------------------------------------
+\section{Résultats}
+
+\paragraph{Choix sur la validation.} Le tableau~\ref{tab:val} résume les réglages. Sans élagage,
+l'arbre apprend l'échantillon par cœur (\num{9652} feuilles) et n'obtient qu'une AUC-PR de 0,36 en
+validation ; élagué avec $\alpha = 2\cdot10^{-5}$, il garde 297 feuilles et atteint 0,726. Les
+ensembles d'arbres font mieux encore. Le boosting obtient le coût le plus bas (0,118, contre 0,120
+pour la forêt et 0,173 pour la persistance) : c'est le modèle retenu. Les seuils des trois modèles
+d'arbres (de 0,13 à 0,18) sont proches de 1/6, ce qui suggère des probabilités assez bien estimées ;
+celui de la LDA (0,06) en est loin.
+
+\begin{table}[ht]
+  \centering\small
+  \caption{Réglages sur la validation (\num{47477} lignes, 8,3\,\% saturées) : valeurs essayées et
+  retenues, AUC-PR du réglage retenu, seuil qui minimise le coût moyen et coût moyen à ce seuil.}
+  \label{tab:val}
+  \begin{tabular}{lllccc}
+    \toprule
+    modèle & valeurs essayées & retenu & AUC-PR & seuil & coût \\
+    \midrule
+    classe majoritaire & -- & -- & -- & -- & 0,413 \\
+    persistance        & -- & -- & -- & -- & 0,173 \\
+    LDA                & aucun hyperparamètre & -- & 0,563 & 0,06 & 0,194 \\
+    arbre (CART)       & $\alpha$ : 0 et 7 valeurs de $10^{-5}$ à $10^{-3}$ & $\alpha = 2\cdot10^{-5}$ & 0,726 & 0,14 & 0,130 \\
+    forêt (200 arbres) & $m \in \{4, 11\}$ ; feuilles $\geq 10$ ou 50 & $m = 11$ ; $\geq 10$ & 0,771 & 0,18 & 0,120 \\
+    boosting (300 arbres) & $\nu \in \{0{,}05 ;\, 0{,}1\}$ ; 15, 31 ou 63 feuilles & $\nu = 0{,}05$ ; 63 & 0,773 & 0,13 & \textbf{0,118} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[ht]
+  \centering\small
+  \caption{Résultats sur le test (\num{59323} lignes, 8,3\,\% saturées), aux seuils du
+  tableau~\ref{tab:val}. Coût moyen par ligne : 5 par saturation ratée, 1 par fausse alerte. En gras :
+  meilleure valeur de chaque colonne.}
+  \label{tab:test}
+  \begin{tabular}{lcccccc}
+    \toprule
+    & AUC-PR & rappel & précision & $F_1$ & coût moyen & exactitude \\
+    \midrule
+    classe majoritaire & -- & 0,000 & -- & 0,000 & 0,414 & 0,917 \\
+    persistance        & -- & 0,650 & \textbf{0,653} & \textbf{0,652} & 0,173 & \textbf{0,942} \\
+    LDA                & 0,473 & 0,851 & 0,326 & 0,471 & 0,207 & 0,842 \\
+    arbre (CART)       & 0,717 & 0,864 & 0,486 & 0,622 & 0,132 & 0,913 \\
+    forêt aléatoire    & \textbf{0,772} & 0,860 & 0,514 & 0,644 & \textbf{0,125} & 0,921 \\
+    boosting (retenu)  & 0,759 & \textbf{0,877} & 0,486 & 0,625 & 0,128 & 0,913 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Comparaison aux références.} Sur le test
+(tableau~\ref{tab:test}), le boosting réduit le coût moyen de 26\,\% par rapport à la persistance
+(0,128 contre 0,173) et de 69\,\% par rapport à la classe majoritaire. L'intervalle à
+95\,\% de l'écart avec la persistance est $[-0{,}055 ; -0{,}039]$, et le boosting est moins coûteux
+qu'elle chacun des 8 jours du test (figure~\ref{fig:groupes}). Les matrices de confusion
+(tableau~\ref{tab:conf}) montrent l'échange : il rate 605 saturations au lieu de \num{1715}, au prix
+de \num{4547} fausses alertes au lieu de \num{1698}. Son rappel monte à 88\,\% (contre 65\,\%), sa
+précision baisse à 49\,\% (contre 65\,\%), et son $F_1$ est plus bas (0,625 contre 0,652 ;
+intervalle de l'écart $[-0{,}039 ; -0{,}012]$) : le $F_1$ compte les deux erreurs à égalité, ce que
+nos coûts ne font pas. Les trois modèles d'arbres sont proches sur le test (coût de 0,125 à
+0,132) : la forêt fait même très légèrement mieux que le boosting, mais l'intervalle de leur écart,
+$[-0{,}010 ; +0{,}004]$, contient 0, et nous gardons le choix fait sur la validation. La LDA ne bat
+pas la persistance. Enfin, l'exactitude place la classe majoritaire
+(0,917) devant le boosting (0,913) : sous ce déséquilibre, elle ne permet pas de comparer les
+modèles.
+
+\begin{table}[ht]
+  \small\setlength{\tabcolsep}{4pt}
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering
+    \caption{Matrices de confusion sur le test (lignes : réalité ; colonnes : alerte ou non).}
+    \label{tab:conf}
+    \begin{tabular}{lrrcrr}
+      \toprule
+      & \multicolumn{2}{c}{persistance} && \multicolumn{2}{c}{boosting} \\
+      \cmidrule{2-3}\cmidrule{5-6}
+      & non & alerte && non & alerte \\
+      \midrule
+      non saturée & \num{52718} & \num{1698} && \num{49869} & \num{4547} \\
+      saturée     & \num{1715}  & \num{3192} && \num{605}   & \num{4302} \\
+      \bottomrule
+    \end{tabular}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.5\linewidth}
+    \centering
+    \caption{Test : part des lignes en alerte selon l'évolution réelle de la station entre $t$ et $t+h$.}
+    \label{tab:evol}
+    \begin{tabular}{lrcc}
+      \toprule
+      évolution & lignes & persistance & boosting \\
+      \midrule
+      entrée en saturation & \num{1715}  & 0\,\%   & 69,4\,\% \\
+      sortie de saturation & \num{1698}  & 100\,\% & 94,8\,\% \\
+      reste saturée        & \num{3192}  & 100\,\% & 97,5\,\% \\
+      reste non saturée    & \num{52718} & 0\,\%   & 5,6\,\% \\
+      \bottomrule
+    \end{tabular}
+  \end{minipage}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \begin{minipage}[c]{0.5\linewidth}
+    \includegraphics[width=\linewidth]{04_pr_test.png}
+  \end{minipage}\hfill
+  \begin{minipage}[c]{0.47\linewidth}
+    \includegraphics[width=\linewidth]{04_importance.png}
+  \end{minipage}
+  \caption{À gauche : courbes précision-rappel sur le test ; les points marquent le seuil réglé par
+  les coûts, l'étoile la persistance. À droite : baisse d'AUC-PR du boosting quand on mélange un
+  groupe de variables (validation ; moyenne et écart-type sur 5 répétitions).}
+  \label{fig:pr}
+\end{figure}
+
+\paragraph{Par groupe et par période.} Le gain se retrouve dans tous les groupes
+(figure~\ref{fig:groupes}) : coût de 0,144 contre 0,184 à Paris, 0,101 contre 0,154 en banlieue, et
+un gain similaire en semaine et le week-end. Il est le plus fort le soir (20\,h--24\,h : 0,142 contre
+0,228) et en journée (10\,h--16\,h : 0,159 contre 0,217), et le plus faible entre 16\,h et 20\,h
+(0,149 contre 0,170), où la saturation est la plus rare (4,6\,\%).
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.95\linewidth]{04_groupes_jours.png}
+  \vspace{-14pt}
+  \caption{Coût moyen sur le test pour la persistance (gris) et le boosting (rouge), par groupe de stations, type de
+  jour et tranche horaire (à gauche) et par jour (à droite). Lignes par groupe : Paris \num{37003},
+  banlieue \num{22320}, semaine \num{44062}, week-end \num{15261}, tranches de \num{9406}
+  à \num{15149}.}
+  \label{fig:groupes}
+\end{figure}
+
+\paragraph{Sensibilité aux coûts.} Avec des seuils réglés sur la validation pour d'autres rapports
+de coûts, le modèle reste moins coûteux que la persistance sur le test, mais l'écart dépend fortement
+de ce rapport : 0,080 contre 0,086 si une saturation ratée ne coûte que 2 fausses alertes, 0,171
+contre 0,318 si elle en coûte 10.
+
+% ---------------------------------------------------------------------------
+\section{Analyse des erreurs}
+
+\paragraph{Où le modèle gagne.} Classons chaque ligne du test selon l'évolution réelle de la station
+entre $t$ et $t+h$ (tableau~\ref{tab:evol}). Par construction, la persistance rate toutes les
+\emph{entrées} en saturation et donne une fausse alerte pour toutes les \emph{sorties}. Le boosting
+anticipe 69\,\% des entrées, ce qui fait passer leur part dans le coût de 0,145 à 0,044 : c'est
+l'essentiel du gain. En revanche, il prévoit très mal les sorties (il alerte encore dans 95\,\% des
+cas) et ajoute des fausses alertes sur des stations qui restent disponibles (5,6\,\% de ces lignes),
+ce qui explique sa précision plus faible.
+
+\paragraph{Erreurs caractéristiques.} Les saturations ratées sont concentrées : dix stations en
+portent 42\,\%. Le cas le plus net est celui de stations qui changent de comportement. Dunois --
+Clisson n'a jamais été saturée pendant l'apprentissage mais l'est 9,3\,\% du temps au test : le
+modèle rate ses 69 saturations sans lancer une seule alerte, car l'historique de la station le pousse
+vers «~non saturée~». Plus généralement, sur les 27 stations saturées moins de 1\,\% du temps pendant
+l'apprentissage, le boosting ne retrouve que 29\,\% des 195 saturations du test, contre 66\,\% pour
+la persistance ; sur les 53 autres, 90\,\% contre 65\,\%. Ce petit groupe est dominé par Dunois --
+Clisson (69 des 195 saturations) ; sans elle, l'écart se réduit mais demeure (44\,\% contre 60\,\%).
+Pour une station qui se met à saturer, le modèle fait donc \emph{moins bien} que l'état actuel. Une
+règle combinant modèle et persistance pourrait corriger ce défaut ; elle devrait être réglée sur la
+validation et évaluée sur une autre période, ce que nous ne faisons pas pour ne pas réutiliser le
+test.
+
+\paragraph{Pourquoi la LDA échoue.} Ses hypothèses ne tiennent pas ici : plusieurs variables sont
+binaires ou entières (Paris, week-end, nombres de bornettes), loin d'une loi gaussienne, et leur effet
+n'est pas linéaire : passer de 1 à 3 bornettes libres change tout, passer de 20 à 40 presque rien. Une
+frontière linéaire ne peut pas représenter cet effet de seuil, et ses probabilités sont mal estimées
+(seuil optimal de 0,06, loin de 1/6). Les arbres n'ont pas cette limite : la première découpe de
+l'arbre est justement «~moins de 2 bornettes libres à $t$~».
+
+\paragraph{Apport des variables.} Nous mesurons l'importance par permutation sur la validation, plus
+fiable que l'importance par impureté : on mélange les valeurs d'un groupe de variables et
+on mesure la baisse d'AUC-PR du boosting (0,773). Nous mélangeons des groupes entiers, car des
+variables corrélées, comme les retards, se partagent l'importance. La baisse est de 0,42 pour l'état
+courant, 0,16 pour les caractéristiques de la station, 0,15 pour le passé récent et 0,11 pour le
+calendrier (figure~\ref{fig:pr}, à droite). Le voisinage n'apporte presque rien (0,008) : nos
+«~voisines~» sont les plus proches parmi les 80 stations tirées, à 1,1~km en médiane, et non les
+vraies voisines du réseau. Ce sont des associations
+utiles à la prévision, pas des causes de la saturation.
+
+% ---------------------------------------------------------------------------
+\section{Limites}
+
+\begin{itemize}
+  \item \textbf{Collecte.} Six semaines de fin d'été et de début d'automne ; 80 stations, trop
+  dispersées pour décrire le voisinage ; une coupure de plus d'une journée et des instantanés
+  incomplets ; une station dont la capacité déclarée est incohérente.
+  \item \textbf{Cible.} Elle décrit un état observé du service, pas la demande des usagers. Les
+  fermetures de station sont écartées : le modèle ne dit rien des retours impossibles qu'elles
+  provoquent. Les interventions de l'opérateur restent dans les données : par exemple, une station est
+  vidée juste avant sa fermeture, ce qu'aucune variable ne permet d'anticiper, et le statut «~hors
+  service~» alterne parfois d'un relevé à l'autre.
+  \item \textbf{Évaluation.} Une seule semaine de test (8 jours) : l'intervalle du bootstrap reflète la
+  variabilité entre ces jours, pas celle entre saisons. Le gain dépend du rapport de coûts, qui est un
+  choix et non une donnée.
+  \item \textbf{Usage.} Le modèle n'est valable que pour des stations connues, à un horizon de
+  60~minutes, dans des conditions proches de la période collectée (fin d'été et rentrée 2026). Il ne
+  doit pas être appliqué tel quel à de nouvelles stations, à une autre saison (hiver, vacances) ni à
+  des stations dont l'usage change, puisqu'il s'appuie sur leur historique.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Conclusion}
+
+À une heure, un boosting d'arbres prévoit mieux que l'état actuel les stations où un retour deviendra
+difficile, pour le coût que nous avons fixé : son coût moyen est inférieur de 26\,\% à celui de la
+persistance sur la semaine de test, et plus bas qu'elle chacun des 8 jours. Ce gain vient presque entièrement des entrées en
+saturation, dont il anticipe deux sur trois, alors que la persistance les manque par construction. Il
+se paie par davantage de fausses alertes (un $F_1$ légèrement inférieur) et par une dépendance à
+l'historique de chaque station : pour une station qui se met à saturer, il fait moins bien que la
+persistance, ce qui limite son usage à des stations au comportement stable.
+
+% ---------------------------------------------------------------------------
+\section*{Reproductibilité}
+
+Le code, l'environnement et les commandes de reproduction sont dans le dépôt indiqué en tête du
+rapport. Le fichier de données n'y est pas versionné : \code{python scripts/get\_data.py} le
+télécharge et vérifie son empreinte md5 (\code{02ab1e3fdac10579e4ce93d1540a5dc7}), puis
+\code{python scripts/run\_all.py} relance les quatre notebooks, qui produisent tous
+les chiffres et figures de ce rapport.
+
+\end{document}

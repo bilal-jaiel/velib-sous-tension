@@ -1,0 +1,17 @@
+{
+  "horizon_min": 60,
+  "retenu": "boosting",
+  "seuils": {
+    "LDA": 0.060000000000000005,
+    "arbre": 0.14,
+    "foret": 0.18000000000000002,
+    "boosting": 0.13
+  },
+  "seuils_sensibilite": {
+    "2": 0.36000000000000004,
+    "5": 0.13,
+    "10": 0.08
+  },
+  "cout_fn": 5.0,
+  "cout_fp": 1.0
+}
